@@ -1,0 +1,962 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sales desk</title>
+<meta name="description" content="A small shop's sales and money manager. Record sales with cost price, expenses and worker salary payments, then see profit or loss for any month. Includes a calculator with margin and discount helpers and an AI helper that solves maths problems step by step. Also called a shop ledger, profit and loss tracker, or payroll and sales book.">
+<style>
+/* Layout: one narrow column ledger. Header with period + currency, tab strip, then one working panel at a time.
+   Palette: ink slate neutrals, deep teal accent, separate green/red for profit/loss.
+   Type: IBM Plex Sans for UI, IBM Plex Mono for every figure. */
+:root {
+  --bg: #f2f5f7;
+  --surface: #ffffff;
+  --ink: #111c26;
+  --muted: #56677a;
+  --line: #d9e0e7;
+  --accent: #0a6c74;
+  --accent-soft: #dff0f1;
+  --on-accent: #ffffff;
+  --good: #12794f;
+  --good-soft: #def3ea;
+  --bad: #b8342a;
+  --bad-soft: #fbe6e3;
+  --warn-soft: #fbf0d6;
+  --warn: #7a5200;
+  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-num: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d141b; --surface: #151f29; --ink: #e8eef3; --muted: #93a4b5; --line: #253341;
+    --accent: #55c3cb; --accent-soft: #14343a; --on-accent: #05242a;
+    --good: #46c595; --good-soft: #123528; --bad: #ff8277; --bad-soft: #3d1c19;
+    --warn-soft: #3a2f12; --warn: #f0c566;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d141b; --surface: #151f29; --ink: #e8eef3; --muted: #93a4b5; --line: #253341;
+  --accent: #55c3cb; --accent-soft: #14343a; --on-accent: #05242a;
+  --good: #46c595; --good-soft: #123528; --bad: #ff8277; --bad-soft: #3d1c19;
+  --warn-soft: #3a2f12; --warn: #f0c566;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 12px 12px;
+  display: flex; flex-direction: column;
+}
+html, body { height: 100%; }
+.wrap { max-width: 1100px; margin: 0 auto; width: 100%; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+h1, h2, h3 { margin: 0; font-weight: 600; text-wrap: balance; }
+h1 { font-size: 1.5rem; letter-spacing: -0.01em; }
+h2 { font-size: 1.05rem; }
+h3 { font-size: 0.95rem; }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.num { font-family: var(--font-num); font-variant-numeric: tabular-nums; }
+.small { font-size: 0.85rem; }
+
+header.top { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; padding-bottom: 10px; }
+.top .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label, .lbl { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; }
+input, select, textarea, button { font: inherit; color: inherit; }
+input, select, textarea {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; min-width: 0; width: 100%;
+}
+input[type="number"], .num-in { font-family: var(--font-num); }
+textarea { resize: vertical; min-height: 120px; }
+input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
+  outline: 2px solid var(--accent); outline-offset: 1px;
+}
+#cur { width: 64px; text-align: center; }
+#period { min-width: 150px; }
+
+.btn {
+  background: var(--accent); color: var(--on-accent); border: 1px solid var(--accent); border-radius: 6px;
+  padding: 8px 14px; font-weight: 500; cursor: pointer; white-space: nowrap;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn:disabled { opacity: 0.55; cursor: default; }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+.btn.ghost:hover { background: var(--accent-soft); filter: none; }
+.btn.tiny { padding: 3px 8px; font-size: 0.8rem; }
+.btn.del { background: transparent; color: var(--muted); border-color: transparent; padding: 2px 8px; }
+.btn.del:hover { color: var(--bad); background: var(--bad-soft); filter: none; }
+
+.pager { flex: 1; min-height: 0; position: relative; display: flex; gap: 16px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
+.pager::-webkit-scrollbar { display: none; }
+.pager > section { flex: 0 0 100%; min-width: 0; height: 100%; overflow-y: auto; scroll-snap-align: start; scroll-snap-stop: always; padding: 2px 2px 16px; }
+.btns { display: flex; gap: 8px; }
+.btn.edit { background: transparent; color: var(--muted); border-color: transparent; padding: 2px 8px; }
+.btn.edit:hover { color: var(--accent); background: var(--accent-soft); filter: none; }
+td.acts { white-space: nowrap; }
+.hint { text-align: center; font-size: 0.75rem; color: var(--muted); padding-top: 6px; flex: none; }
+.banner {
+  display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between;
+  background: var(--warn-soft); color: var(--warn); border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; font-size: 0.9rem;
+}
+.banner .btn { color: var(--warn); border-color: currentColor; background: transparent; }
+
+nav.tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--line); margin-bottom: 12px; scrollbar-width: thin; flex: none; }
+nav.tabs button {
+  background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; cursor: pointer; color: var(--muted);
+  font-weight: 500; white-space: nowrap; margin-bottom: -1px;
+}
+nav.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+nav.tabs button:hover { color: var(--ink); }
+
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; }
+@media (max-width: 760px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+.panel { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 18px; min-width: 0; }
+.stack { display: flex; flex-direction: column; gap: 20px; }
+
+.result { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 14px; }
+.result .big { font-family: var(--font-num); font-size: 2.2rem; font-weight: 500; font-variant-numeric: tabular-nums; line-height: 1.1; }
+.pill { display: inline-block; font-size: 0.75rem; font-weight: 600; padding: 2px 10px; border-radius: 99px; letter-spacing: 0.03em; }
+.pill.good { background: var(--good-soft); color: var(--good); }
+.pill.bad { background: var(--bad-soft); color: var(--bad); }
+.pill.flat { background: var(--accent-soft); color: var(--accent); }
+.pos { color: var(--good); }
+.neg { color: var(--bad); }
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); font-weight: 500; white-space: nowrap; }
+td.r, th.r { text-align: right; }
+tfoot td { font-weight: 600; border-bottom: 0; border-top: 2px solid var(--line); }
+.scroll { overflow-x: auto; }
+.statement td { padding: 9px 0; }
+.statement tr.sub td { font-weight: 600; border-bottom: 1px solid var(--ink); }
+.statement tr.total td { font-weight: 600; border-bottom: 0; border-top: 2px solid var(--ink); padding-top: 12px; }
+.statement td:first-child { color: var(--muted); }
+.statement tr.sub td:first-child, .statement tr.total td:first-child { color: var(--ink); }
+
+form.row { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 12px; align-items: end; margin-bottom: 16px; }
+form.row .wide { grid-column: span 2; }
+@media (max-width: 480px) { form.row .wide { grid-column: span 1; } }
+.msg { color: var(--bad); font-size: 0.85rem; min-height: 1.2em; margin: -6px 0 8px; }
+.empty { padding: 22px 0; color: var(--muted); text-align: center; }
+
+.worker { display: flex; flex-wrap: wrap; gap: 10px 18px; align-items: center; justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.worker:last-child { border-bottom: 0; }
+.worker .who { min-width: 160px; flex: 1 1 160px; }
+.worker .who b { font-weight: 600; }
+.worker form { display: flex; gap: 8px; }
+.worker form input { width: 120px; }
+.bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; margin-top: 6px; max-width: 220px; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+
+svg.chart { width: 100%; height: auto; display: block; }
+svg.chart text { fill: var(--muted); font-family: var(--font-num); font-size: 12px; }
+svg.chart .pos-bar { fill: var(--good); }
+svg.chart .neg-bar { fill: var(--bad); }
+svg.chart .dim { opacity: 0.45; }
+svg.chart line { stroke: var(--muted); stroke-width: 1; }
+
+/* calculator */
+.calc { max-width: 340px; }
+#calcIn { font-family: var(--font-num); font-size: 1.25rem; text-align: right; padding: 12px; }
+#calcOut { font-family: var(--font-num); text-align: right; min-height: 1.6em; color: var(--muted); padding: 4px 4px 8px; font-size: 1rem; }
+.keys { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.keys button {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 12px 0; font-family: var(--font-num);
+  font-size: 1.05rem; cursor: pointer;
+}
+.keys button:hover { background: var(--accent-soft); }
+.keys button.op { color: var(--accent); font-weight: 500; }
+.keys button.eq { background: var(--accent); color: var(--on-accent); border-color: var(--accent); grid-column: span 2; }
+.keys button.eq:hover { filter: brightness(1.08); }
+.hist { margin-top: 14px; display: flex; flex-direction: column; gap: 2px; }
+.hist button { background: none; border: 0; text-align: right; cursor: pointer; padding: 3px 4px; color: var(--muted); font-family: var(--font-num); font-size: 0.85rem; border-radius: 4px; }
+.hist button:hover { background: var(--accent-soft); color: var(--ink); }
+.mini { display: flex; flex-direction: column; gap: 10px; }
+.mini .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+.readout { font-family: var(--font-num); font-size: 0.9rem; background: var(--accent-soft); border-radius: 6px; padding: 8px 10px; min-height: 2.4em; }
+
+/* ai */
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.chips button { background: var(--accent-soft); color: var(--accent); border: 0; border-radius: 99px; padding: 5px 12px; cursor: pointer; font-size: 0.85rem; }
+.chips button:hover { filter: brightness(0.96); }
+.ai-actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-top: 12px; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 0.9rem; }
+.check input { width: auto; }
+#aiOut { white-space: pre-wrap; margin-top: 16px; padding: 14px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); min-height: 3em; overflow-wrap: anywhere; }
+#aiOut:empty { display: none; }
+
+.toast {
+  position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  background: var(--ink); color: var(--bg); padding: 10px 16px; border-radius: 8px; display: flex; gap: 14px; align-items: center; z-index: 20;
+  max-width: calc(100vw - 32px);
+}
+.toast button { background: none; border: 0; color: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+#sync { font-size: 0.78rem; color: var(--muted); }
+@media (prefers-reduced-motion: no-preference) { .bar i { transition: width 0.3s; } }
+</style>
+
+<style>html{color-scheme:light dark}body{margin:0}</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <div>
+      <h1>Sales desk</h1>
+      <p class="muted small">Sales, worker pay, and what is left over. <span id="sync"></span></p>
+    </div>
+    <div class="controls">
+      <div class="field"><label for="period">Period</label><select id="period"></select></div>
+      <div class="field"><label for="cur">Currency</label><input id="cur" maxlength="4" autocomplete="off" aria-label="Currency symbol"></div>
+    </div>
+  </header>
+
+  <div id="banner"></div>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button role="tab" data-tab="overview" aria-selected="true">Overview</button>
+    <button role="tab" data-tab="sales" aria-selected="false">Sales</button>
+    <button role="tab" data-tab="workers" aria-selected="false">Workers</button>
+    <button role="tab" data-tab="expenses" aria-selected="false">Expenses</button>
+    <button role="tab" data-tab="calc" aria-selected="false">Calculator</button>
+    <button role="tab" data-tab="ai" aria-selected="false">AI math</button>
+    <button role="tab" data-tab="backup" aria-selected="false">Backup</button>
+  </nav>
+
+  <div class="pager" id="pager">
+  <!-- OVERVIEW -->
+  <section id="p-overview" role="tabpanel" class="stack">
+    <div class="grid2">
+      <div class="panel">
+        <div class="lbl" id="netLabel">Net result</div>
+        <div class="result"><span class="big" id="netBig"></span><span id="netPill"></span></div>
+        <p class="muted small" id="netNote" style="margin:6px 0 14px"></p>
+        <table class="statement num"><tbody id="statement"></tbody></table>
+      </div>
+      <div class="panel">
+        <h2>Net result by month</h2>
+        <p class="muted small" style="margin-bottom:8px">Last six months, after cost of goods, expenses and salaries paid.</p>
+        <div id="chart"></div>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Salaries this month</h2>
+      <div id="dueList"></div>
+    </div>
+    <div class="panel">
+      <h2 style="margin-bottom:8px">Items by profit</h2>
+      <div id="topItems"></div>
+    </div>
+  </section>
+
+  <!-- SALES -->
+  <section id="p-sales" role="tabpanel">
+    <div class="panel">
+      <h2 style="margin-bottom:12px">Record a sale</h2>
+      <form class="row" id="addSale" autocomplete="off">
+        <div class="field"><label for="sDate">Date</label><input type="date" id="sDate" required></div>
+        <div class="field wide"><label for="sItem">Item</label><input id="sItem" placeholder="e.g. Cotton shirts" required></div>
+        <div class="field"><label for="sQty">Quantity</label><input type="number" id="sQty" min="0" step="any" value="1" required></div>
+        <div class="field"><label for="sPrice">Sell price each</label><input type="number" id="sPrice" min="0" step="any" required></div>
+        <div class="field"><label for="sCost">Cost each</label><input type="number" id="sCost" min="0" step="any" value="0" required></div>
+        <div class="btns"><button class="btn" type="submit" id="sSubmit">Add sale</button><button class="btn ghost" type="button" id="sCancel" hidden>Cancel</button></div>
+      </form>
+      <p class="msg" id="sMsg" role="alert"></p>
+      <div class="scroll"><table id="salesTable"></table></div>
+    </div>
+  </section>
+
+  <!-- WORKERS -->
+  <section id="p-workers" role="tabpanel" class="stack">
+    <div class="panel">
+      <h2 style="margin-bottom:12px">Add a worker</h2>
+      <form class="row" id="addWorker" autocomplete="off">
+        <div class="field wide"><label for="wName">Name</label><input id="wName" required></div>
+        <div class="field"><label for="wRole">Role</label><input id="wRole" placeholder="optional"></div>
+        <div class="field"><label for="wSalary">Salary per month</label><input type="number" id="wSalary" min="0" step="any" required></div>
+        <div class="btns"><button class="btn" type="submit" id="wSubmit">Add worker</button><button class="btn ghost" type="button" id="wCancel" hidden>Cancel</button></div>
+      </form>
+      <p class="msg" id="wMsg" role="alert"></p>
+      <div id="workerList"></div>
+    </div>
+    <div class="panel">
+      <h2 style="margin-bottom:8px">Payments made</h2>
+      <div class="scroll"><table id="payTable"></table></div>
+    </div>
+  </section>
+
+  <!-- EXPENSES -->
+  <section id="p-expenses" role="tabpanel">
+    <div class="panel">
+      <h2 style="margin-bottom:12px">Record an expense</h2>
+      <form class="row" id="addExp" autocomplete="off">
+        <div class="field"><label for="eDate">Date</label><input type="date" id="eDate" required></div>
+        <div class="field wide"><label for="eLabel">What for</label><input id="eLabel" placeholder="e.g. Shop rent, electricity" required></div>
+        <div class="field"><label for="eAmt">Amount</label><input type="number" id="eAmt" min="0" step="any" required></div>
+        <div class="btns"><button class="btn" type="submit" id="eSubmit">Add expense</button><button class="btn ghost" type="button" id="eCancel" hidden>Cancel</button></div>
+      </form>
+      <p class="msg" id="eMsg" role="alert"></p>
+      <div class="scroll"><table id="expTable"></table></div>
+    </div>
+  </section>
+
+  <!-- CALCULATOR -->
+  <section id="p-calc" role="tabpanel">
+    <div class="grid2">
+      <div class="panel calc" style="width:100%">
+        <label class="lbl" for="calcIn">Calculator</label>
+        <input id="calcIn" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="0">
+        <div id="calcOut" aria-live="polite"></div>
+        <div class="keys" id="keys"></div>
+        <div class="hist" id="hist"></div>
+      </div>
+      <div class="stack">
+        <div class="panel mini">
+          <h3>Margin check</h3>
+          <div class="pair">
+            <div class="field"><label for="m1c">Cost</label><input type="number" id="m1c" step="any" min="0"></div>
+            <div class="field"><label for="m1p">Sell price</label><input type="number" id="m1p" step="any" min="0"></div>
+          </div>
+          <div class="readout" id="m1o">Enter cost and price.</div>
+        </div>
+        <div class="panel mini">
+          <h3>Price for a target</h3>
+          <div class="pair">
+            <div class="field"><label for="m2c">Cost</label><input type="number" id="m2c" step="any" min="0"></div>
+            <div class="field"><label for="m2t">Target %</label><input type="number" id="m2t" step="any" min="0"></div>
+            <div class="field"><label for="m2k">Type</label><select id="m2k"><option value="margin">Margin</option><option value="markup">Markup</option></select></div>
+          </div>
+          <div class="readout" id="m2o">Enter cost and target.</div>
+        </div>
+        <div class="panel mini">
+          <h3>Discount</h3>
+          <div class="pair">
+            <div class="field"><label for="m3p">Price</label><input type="number" id="m3p" step="any" min="0"></div>
+            <div class="field"><label for="m3d">Discount %</label><input type="number" id="m3d" step="any" min="0"></div>
+          </div>
+          <div class="readout" id="m3o">Enter price and discount.</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- AI -->
+  <section id="p-ai" role="tabpanel">
+    <div class="panel" style="max-width:720px">
+      <h2>Ask the AI a maths problem</h2>
+      <p class="muted small" style="margin-top:4px">Type any problem, from simple percentages to splitting profit or working out break-even. It shows the steps and the answer.</p>
+      <div class="chips" id="chips"></div>
+      <label class="lbl" for="aiIn">Your problem</label>
+      <textarea id="aiIn" placeholder="e.g. I buy at 480 and want a 25% margin. What price do I charge?"></textarea>
+      <div class="ai-actions">
+        <button class="btn" id="aiGo">Solve</button>
+        <button class="btn ghost" id="aiStop" hidden>Stop</button>
+        <label class="check"><input type="checkbox" id="aiCtx"> Use my numbers for the selected period</label>
+      </div>
+      <div id="aiOut" aria-live="polite"></div>
+    </div>
+  </section>
+  <!-- BACKUP -->
+  <section id="p-backup" role="tabpanel">
+    <div class="panel" style="max-width:720px">
+      <h2>Backup and restore</h2>
+      <p class="muted small" style="margin:4px 0 12px">Your records are kept in this browser. Save a backup now and then, or use one to move your records to another device.</p>
+      <div class="ai-actions" style="margin:0 0 12px">
+        <button class="btn" id="bkCopy" type="button">Copy backup</button>
+        <button class="btn ghost" id="bkDown" type="button">Download file</button>
+        <label class="btn ghost" for="bkFile" style="cursor:pointer">Load file</label>
+        <input type="file" id="bkFile" accept=".json,application/json" hidden>
+      </div>
+      <label class="lbl" for="bkText">Backup text</label>
+      <textarea id="bkText" spellcheck="false" placeholder="Press Copy backup to see your records here, or paste a backup to restore it."></textarea>
+      <div class="ai-actions"><button class="btn" id="bkRestore" type="button">Restore from this text</button></div>
+      <p class="small muted" id="bkMsg" aria-live="polite" style="margin-top:10px"></p>
+    </div>
+  </section>
+  </div>
+  <p class="hint">Swipe sideways or use the tabs to move between sections</p>
+</div>
+<div id="toastHost"></div>
+
+<script>
+(function () {
+  "use strict";
+  var KEY = "sales-desk-v1";
+  var $ = function (s, r) { return (r || document).querySelector(s); };
+  var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+  function pad(n) { return String(n).padStart(2, "0"); }
+  function localDate(d) { d = d || new Date(); return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+  function thisMonth() { return localDate().slice(0, 7); }
+  function uid() { return Math.random().toString(36).slice(2, 9); }
+  function num(v) { var n = parseFloat(v); return isFinite(n) ? n : 0; }
+  function round2(n) { return Math.round(n * 100) / 100; }
+  var nf = new Intl.NumberFormat("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+  var nfc = new Intl.NumberFormat("en-IN", { notation: "compact", maximumFractionDigits: 1 });
+  function money(v) { return (v < 0 ? "−" : "") + S.cur + nf.format(Math.abs(round2(v))); }
+  function monthLabel(m) { var p = m.split("-"); return new Date(+p[0], +p[1] - 1, 1).toLocaleString("en-IN", { month: "short", year: "numeric" }); }
+  function monthShort(m) { var p = m.split("-"); return new Date(+p[0], +p[1] - 1, 1).toLocaleString("en-IN", { month: "short" }); }
+  function dateLabel(d) { var p = d.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).toLocaleDateString("en-IN", { day: "numeric", month: "short" }); }
+
+  /* ---------- state ---------- */
+  function demo() {
+    function d(off, day) { var t = new Date(); return localDate(new Date(t.getFullYear(), t.getMonth() + off, day)); }
+    var w1 = uid(), w2 = uid(), w3 = uid();
+    return {
+      v: 1, demo: true, cur: "₹",
+      sales: [
+        { id: uid(), date: d(0, 2), item: "Cotton shirts", qty: 24, price: 650, cost: 410 },
+        { id: uid(), date: d(0, 4), item: "Denim jeans", qty: 15, price: 1250, cost: 820 },
+        { id: uid(), date: d(0, 7), item: "Canvas bags", qty: 40, price: 280, cost: 150 },
+        { id: uid(), date: d(-1, 5), item: "Cotton shirts", qty: 30, price: 650, cost: 410 },
+        { id: uid(), date: d(-1, 14), item: "Denim jeans", qty: 22, price: 1250, cost: 820 },
+        { id: uid(), date: d(-1, 21), item: "Canvas bags", qty: 55, price: 280, cost: 150 },
+        { id: uid(), date: d(-2, 6), item: "Cotton shirts", qty: 18, price: 650, cost: 410 },
+        { id: uid(), date: d(-2, 18), item: "Denim jeans", qty: 12, price: 1250, cost: 820 }
+      ],
+      expenses: [
+        { id: uid(), date: d(0, 1), label: "Shop rent", amount: 18000 },
+        { id: uid(), date: d(0, 6), label: "Electricity", amount: 2900 },
+        { id: uid(), date: d(-1, 1), label: "Shop rent", amount: 18000 },
+        { id: uid(), date: d(-1, 8), label: "Packaging", amount: 3400 },
+        { id: uid(), date: d(-2, 1), label: "Shop rent", amount: 18000 }
+      ],
+      workers: [
+        { id: w1, name: "Ravi", role: "Counter", salary: 15000 },
+        { id: w2, name: "Meena", role: "Stock", salary: 12000 },
+        { id: w3, name: "Imran", role: "Delivery", salary: 9000 }
+      ],
+      pays: [
+        { id: uid(), date: d(0, 3), wid: w1, amount: 15000 },
+        { id: uid(), date: d(0, 3), wid: w2, amount: 6000 },
+        { id: uid(), date: d(-1, 3), wid: w1, amount: 15000 },
+        { id: uid(), date: d(-1, 3), wid: w2, amount: 12000 },
+        { id: uid(), date: d(-1, 3), wid: w3, amount: 9000 },
+        { id: uid(), date: d(-2, 3), wid: w1, amount: 15000 },
+        { id: uid(), date: d(-2, 3), wid: w2, amount: 12000 },
+        { id: uid(), date: d(-2, 3), wid: w3, amount: 9000 }
+      ]
+    };
+  }
+  function normalize(d) {
+    function arr(a) { return Array.isArray(a) ? a : []; }
+    return {
+      v: 1, demo: !!d.demo, cur: typeof d.cur === "string" && d.cur ? d.cur.slice(0, 4) : "₹",
+      sales: arr(d.sales).map(function (s) { return { id: s.id || uid(), date: String(s.date || localDate()), item: String(s.item || ""), qty: num(s.qty), price: num(s.price), cost: num(s.cost) }; }),
+      expenses: arr(d.expenses).map(function (e) { return { id: e.id || uid(), date: String(e.date || localDate()), label: String(e.label || ""), amount: num(e.amount) }; }),
+      workers: arr(d.workers).map(function (w) { return { id: w.id || uid(), name: String(w.name || ""), role: String(w.role || ""), salary: num(w.salary) }; }),
+      pays: arr(d.pays).map(function (p) { return { id: p.id || uid(), date: String(p.date || localDate()), wid: p.wid, amount: num(p.amount) }; })
+    };
+  }
+  var S;
+  try { var raw = localStorage.getItem(KEY); S = raw ? normalize(JSON.parse(raw)) : demo(); } catch (e) { S = demo(); }
+  var period = thisMonth();
+  var tab = "overview";
+  var edited = false;
+
+  /* ---------- saving (artifact db, with browser copy) ---------- */
+  var db = null, dbReady = false, saveTimer = null;
+  function setSync(t) { $("#sync").textContent = t ? "· " + t : ""; }
+  function save() {
+    edited = true;
+    try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(function () {
+      if (!db || !dbReady) { setSync("saved in this browser"); return; }
+      db.doc("ledger/main").set({ json: JSON.stringify(S) }).then(function () { setSync("saved"); }, function () { setSync("saved in this browser only"); });
+    }, 400);
+  }
+  (function connect() {
+    if (!window.claude || !window.claude.use) { setSync("saved in this browser"); return; }
+    window.claude.use("db").then(function (d) {
+      if (!d) { setSync("saved in this browser"); return null; }
+      db = d;
+      return db.doc("ledger/main").get().then(function (snap) {
+        var cached = snap.metadata && snap.metadata.fromCache;
+        if (snap.exists && !cached) {
+          if (!edited) {
+            try { S = normalize(JSON.parse(snap.data().json)); try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} } catch (e) {}
+            renderAll();
+          }
+          dbReady = true; setSync("saved");
+          if (edited) save();
+        } else if (!snap.exists && !cached) {
+          dbReady = true; setSync(edited ? "saved" : "");
+          if (edited) save();
+        } else { setSync("saved in this browser"); }
+      });
+    }).catch(function () { setSync("saved in this browser"); });
+  })();
+
+  /* ---------- maths on the books ---------- */
+  function inP(date, p) { return p === "all" || date.indexOf(p) === 0; }
+  function totals(p) {
+    var rev = 0, cogs = 0, exp = 0, wages = 0;
+    S.sales.forEach(function (s) { if (inP(s.date, p)) { rev += s.qty * s.price; cogs += s.qty * s.cost; } });
+    S.expenses.forEach(function (e) { if (inP(e.date, p)) exp += e.amount; });
+    S.pays.forEach(function (x) { if (inP(x.date, p)) wages += x.amount; });
+    return { rev: rev, cogs: cogs, gross: rev - cogs, exp: exp, wages: wages, net: rev - cogs - exp - wages };
+  }
+  function periodLabel() { return period === "all" ? "all time" : monthLabel(period); }
+
+  /* ---------- rendering ---------- */
+  function renderPeriod() {
+    var set = {}; set[thisMonth()] = 1;
+    S.sales.forEach(function (s) { set[s.date.slice(0, 7)] = 1; });
+    S.expenses.forEach(function (s) { set[s.date.slice(0, 7)] = 1; });
+    S.pays.forEach(function (s) { set[s.date.slice(0, 7)] = 1; });
+    var months = Object.keys(set).sort().reverse();
+    if (period !== "all" && months.indexOf(period) < 0) months.unshift(period);
+    var sel = $("#period");
+    sel.innerHTML = '<option value="all">All time</option>' + months.map(function (m) { return '<option value="' + m + '">' + esc(monthLabel(m)) + "</option>"; }).join("");
+    sel.value = period;
+    if (document.activeElement !== $("#cur")) $("#cur").value = S.cur;
+  }
+  function renderBanner() {
+    $("#banner").innerHTML = S.demo
+      ? '<div class="banner"><span>You are looking at example data so you can see how it works.</span><button class="btn tiny" id="clearDemo">Clear examples and start fresh</button></div>'
+      : "";
+  }
+  function row(label, val, cls) { return "<tr" + (cls ? ' class="' + cls + '"' : "") + "><td>" + label + '</td><td class="r">' + val + "</td></tr>"; }
+  function renderOverview() {
+    var t = totals(period);
+    var big = $("#netBig");
+    big.textContent = money(t.net);
+    big.className = "big " + (t.net > 0 ? "pos" : t.net < 0 ? "neg" : "");
+    $("#netLabel").textContent = "Net result, " + periodLabel();
+    $("#netPill").innerHTML = t.net > 0 ? '<span class="pill good">Profit</span>' : t.net < 0 ? '<span class="pill bad">Loss</span>' : '<span class="pill flat">Break-even</span>';
+    $("#netNote").textContent = t.rev > 0 ? "That is " + (Math.round((t.net / t.rev) * 1000) / 10) + "% of sales." : "No sales recorded in this period yet.";
+    $("#statement").innerHTML =
+      row("Sales", money(t.rev)) +
+      row("Cost of goods", "−" + money(t.cogs).replace("−", "")) +
+      row("Gross profit", money(t.gross), "sub") +
+      row("Expenses", "−" + money(t.exp).replace("−", "")) +
+      row("Salaries paid", "−" + money(t.wages).replace("−", "")) +
+      row("Net " + (t.net < 0 ? "loss" : "profit"), '<span class="' + (t.net < 0 ? "neg" : t.net > 0 ? "pos" : "") + '">' + money(t.net) + "</span>", "total");
+    renderChart();
+    renderDue();
+    renderTopItems();
+  }
+  function renderChart() {
+    var months = [], now = new Date();
+    for (var i = 5; i >= 0; i--) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(d.getFullYear() + "-" + pad(d.getMonth() + 1)); }
+    var vals = months.map(function (m) { return totals(m).net; });
+    var W = 600, H = 230, top = 28, bot = 30, slot = W / 6, bw = 52;
+    var max = Math.max.apply(null, vals.concat(0)), min = Math.min.apply(null, vals.concat(0));
+    if (max === min) max = 1;
+    function y(v) { return top + (max - v) / (max - min) * (H - top - bot); }
+    var y0 = y(0), out = "";
+    months.forEach(function (m, i) {
+      var v = vals[i], x = i * slot + (slot - bw) / 2, yy = y(v);
+      var h = Math.max(Math.abs(yy - y0), v === 0 ? 0 : 1);
+      var by = v >= 0 ? y0 - h : y0;
+      var dim = period !== "all" && period !== m ? " dim" : "";
+      out += '<rect class="' + (v >= 0 ? "pos-bar" : "neg-bar") + dim + '" x="' + x.toFixed(1) + '" y="' + by.toFixed(1) + '" width="' + bw + '" height="' + h.toFixed(1) + '" rx="2"></rect>';
+      var ly = v >= 0 ? by - 6 : by + h + 14;
+      out += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + ly.toFixed(1) + '" text-anchor="middle">' + (v < 0 ? "−" : "") + nfc.format(Math.abs(v)) + "</text>";
+      out += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 8) + '" text-anchor="middle">' + esc(monthShort(m)) + "</text>";
+    });
+    out = '<line x1="0" x2="' + W + '" y1="' + y0.toFixed(1) + '" y2="' + y0.toFixed(1) + '"></line>' + out;
+    var label = "Net result by month: " + months.map(function (m, i) { return monthShort(m) + " " + money(vals[i]); }).join(", ");
+    $("#chart").innerHTML = '<svg class="chart" viewBox="0 0 ' + W + " " + H + '" role="img" aria-label="' + esc(label) + '">' + out + "</svg>";
+  }
+  function renderTopItems() {
+    var map = {}, keys = [];
+    S.sales.forEach(function (s) {
+      if (!inP(s.date, period)) return;
+      var k = s.item.trim().toLowerCase();
+      if (!map[k]) { map[k] = { name: s.item.trim(), qty: 0, rev: 0, profit: 0 }; keys.push(k); }
+      var m = map[k]; m.qty += s.qty; m.rev += s.qty * s.price; m.profit += s.qty * (s.price - s.cost);
+    });
+    var rows = keys.map(function (k) { return map[k]; }).sort(function (a, b) { return b.profit - a.profit; }).slice(0, 8);
+    if (!rows.length) { $("#topItems").innerHTML = '<div class="empty">No sales in ' + esc(periodLabel()) + ".</div>"; return; }
+    $("#topItems").innerHTML = '<div class="scroll"><table><thead><tr><th>Item</th><th class="r">Sold</th><th class="r">Sales</th><th class="r">Profit</th><th class="r">Margin</th></tr></thead><tbody>' + rows.map(function (r) {
+      var mg = r.rev > 0 ? Math.round(r.profit / r.rev * 1000) / 10 : 0;
+      return "<tr><td>" + esc(r.name) + '</td><td class="r num">' + nf.format(r.qty) + '</td><td class="r num">' + money(r.rev) + '</td><td class="r num ' + (r.profit < 0 ? "neg" : "pos") + '">' + money(r.profit) + '</td><td class="r num">' + mg + "%</td></tr>";
+    }).join("") + "</tbody></table></div>";
+  }
+  function workerPaid(w, m) { return S.pays.filter(function (p) { return p.wid === w.id && p.date.indexOf(m) === 0; }).reduce(function (a, p) { return a + p.amount; }, 0); }
+  function renderDue() {
+    var m = thisMonth();
+    if (!S.workers.length) { $("#dueList").innerHTML = '<div class="empty">No workers yet. Add them in the Workers tab.</div>'; return; }
+    var totalSal = 0, totalPaid = 0;
+    var rows = S.workers.map(function (w) {
+      var paid = workerPaid(w, m); totalSal += w.salary; totalPaid += paid;
+      var due = Math.max(0, w.salary - paid);
+      return "<tr><td>" + esc(w.name) + '</td><td class="r num">' + money(w.salary) + '</td><td class="r num">' + money(paid) + '</td><td class="r num ' + (due > 0 ? "neg" : "pos") + '">' + (due > 0 ? money(due) : "Paid") + "</td></tr>";
+    }).join("");
+    $("#dueList").innerHTML = '<div class="scroll"><table><thead><tr><th>Worker</th><th class="r">Salary</th><th class="r">Paid in ' + esc(monthShort(m)) + '</th><th class="r">Still to pay</th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td>Total</td><td class="r num">' + money(totalSal) + '</td><td class="r num">' + money(totalPaid) + '</td><td class="r num">' + money(Math.max(0, totalSal - totalPaid)) + "</td></tr></tfoot></table></div>";
+  }
+  function editBtn(kind, id, what) { return '<button class="btn edit" data-edit="' + kind + '" data-id="' + id + '" aria-label="Edit ' + esc(what) + '">Edit</button>'; }
+  function acts(kind, id, what) { return editBtn(kind, id, what) + delBtn(kind, id, what); }
+  function delBtn(kind, id, what) { return '<button class="btn del" data-del="' + kind + '" data-id="' + id + '" aria-label="Delete ' + esc(what) + '">Delete</button>'; }
+  function renderSales() {
+    var list = S.sales.filter(function (s) { return inP(s.date, period); }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    if (!list.length) { $("#salesTable").innerHTML = '<tbody><tr><td class="empty" style="display:block;border:0">No sales in ' + esc(periodLabel()) + ". Record one above.</td></tr></tbody>"; return; }
+    var rev = 0, prof = 0;
+    var rows = list.map(function (s) {
+      var p = s.qty * (s.price - s.cost); rev += s.qty * s.price; prof += p;
+      return "<tr><td>" + esc(dateLabel(s.date)) + "</td><td>" + esc(s.item) + '</td><td class="r num">' + nf.format(s.qty) + '</td><td class="r num">' + money(s.price) + '</td><td class="r num">' + money(s.cost) + '</td><td class="r num ' + (p < 0 ? "neg" : "pos") + '">' + money(p) + '</td><td class="r acts">' + acts("sales", s.id, s.item) + "</td></tr>";
+    }).join("");
+    $("#salesTable").innerHTML = '<thead><tr><th>Date</th><th>Item</th><th class="r">Qty</th><th class="r">Price</th><th class="r">Cost</th><th class="r">Profit</th><th></th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td colspan="5">Sales ' + money(rev) + '</td><td class="r num">' + money(prof) + "</td><td></td></tr></tfoot>";
+  }
+  function renderWorkers() {
+    var m = thisMonth();
+    if (!S.workers.length) { $("#workerList").innerHTML = '<div class="empty">No workers yet.</div>'; }
+    else {
+      $("#workerList").innerHTML = S.workers.map(function (w) {
+        var paid = workerPaid(w, m), due = Math.max(0, w.salary - paid), pct = w.salary > 0 ? Math.min(100, paid / w.salary * 100) : 0;
+        return '<div class="worker"><div class="who"><b>' + esc(w.name) + "</b>" + (w.role ? ' <span class="muted">' + esc(w.role) + "</span>" : "") +
+          '<div class="small muted num">' + money(w.salary) + " per month</div>" +
+          '<div class="bar" role="img" aria-label="Paid ' + Math.round(pct) + ' percent this month"><i style="width:' + pct.toFixed(0) + '%"></i></div>' +
+          '<div class="small num ' + (due > 0 ? "neg" : "pos") + '">' + (due > 0 ? money(due) + " still to pay this month" : "Paid in full this month") + "</div></div>" +
+          '<form class="payform" data-wid="' + w.id + '"><input type="number" min="0" step="any" class="num-in" placeholder="Amount" value="' + (due > 0 ? round2(due) : "") + '" aria-label="Amount to pay ' + esc(w.name) + '"><button class="btn" type="submit">Pay</button></form>' +
+          acts("workers", w.id, w.name) + "</div>";
+      }).join("");
+    }
+    var names = {}; S.workers.forEach(function (w) { names[w.id] = w.name; });
+    var pays = S.pays.slice().sort(function (a, b) { return a.date < b.date ? 1 : -1; }).slice(0, 40);
+    $("#payTable").innerHTML = pays.length
+      ? "<thead><tr><th>Date</th><th>Worker</th><th class=\"r\">Amount</th><th></th></tr></thead><tbody>" + pays.map(function (p) {
+          return "<tr><td>" + esc(dateLabel(p.date)) + "</td><td>" + esc(names[p.wid] || "Removed worker") + '</td><td class="r num">' + money(p.amount) + '</td><td class="r">' + delBtn("pays", p.id, "payment") + "</td></tr>";
+        }).join("") + "</tbody>"
+      : '<tbody><tr><td class="empty" style="display:block;border:0">No payments recorded.</td></tr></tbody>';
+  }
+  function renderExpenses() {
+    var list = S.expenses.filter(function (e) { return inP(e.date, period); }).sort(function (a, b) { return a.date < b.date ? 1 : -1; });
+    if (!list.length) { $("#expTable").innerHTML = '<tbody><tr><td class="empty" style="display:block;border:0">No expenses in ' + esc(periodLabel()) + ".</td></tr></tbody>"; return; }
+    var tot = 0;
+    var rows = list.map(function (e) { tot += e.amount; return "<tr><td>" + esc(dateLabel(e.date)) + "</td><td>" + esc(e.label) + '</td><td class="r num">' + money(e.amount) + '</td><td class="r acts">' + acts("expenses", e.id, e.label) + "</td></tr>"; }).join("");
+    $("#expTable").innerHTML = '<thead><tr><th>Date</th><th>What for</th><th class="r">Amount</th><th></th></tr></thead><tbody>' + rows + '</tbody><tfoot><tr><td colspan="2">Total</td><td class="r num">' + money(tot) + "</td><td></td></tr></tfoot>";
+  }
+  function renderAll() { renderPeriod(); renderBanner(); renderOverview(); renderSales(); renderWorkers(); renderExpenses(); }
+
+  /* ---------- tabs ---------- */
+  var TABS = ["overview", "sales", "workers", "expenses", "calc", "ai", "backup"];
+  var pager = $("#pager");
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function mark(t) {
+    tab = t;
+    $$("nav.tabs button").forEach(function (b) {
+      var on = b.dataset.tab === t;
+      b.setAttribute("aria-selected", on ? "true" : "false");
+      if (on && b.scrollIntoView) b.scrollIntoView({ inline: "nearest", block: "nearest" });
+    });
+  }
+  function showTab(t) { mark(t); pager.scrollTo({ left: $("#p-" + t).offsetLeft, behavior: reduce ? "auto" : "smooth" }); }
+  var raf = 0;
+  pager.addEventListener("scroll", function () {
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(function () {
+      var best = 0, bd = 1e9;
+      TABS.forEach(function (n, i) { var d = Math.abs($("#p-" + n).offsetLeft - pager.scrollLeft); if (d < bd) { bd = d; best = i; } });
+      if (TABS[best] !== tab) mark(TABS[best]);
+    });
+  });
+  window.addEventListener("resize", function () { pager.scrollTo({ left: $("#p-" + tab).offsetLeft, behavior: "auto" }); });
+  $$("nav.tabs button").forEach(function (b) { b.addEventListener("click", function () { showTab(b.dataset.tab); }); });
+  $("#period").addEventListener("change", function (e) { period = e.target.value; renderAll(); });
+  $("#cur").addEventListener("change", function (e) { S.cur = e.target.value.trim().slice(0, 4) || "₹"; e.target.value = S.cur; save(); renderAll(); });
+
+  /* ---------- toast + undo ---------- */
+  var toastTimer = null;
+  function toast(text, undo) {
+    var host = $("#toastHost");
+    host.innerHTML = '<div class="toast" role="status"><span>' + esc(text) + "</span>" + (undo ? '<button id="undoBtn">Undo</button>' : "") + "</div>";
+    if (undo) $("#undoBtn").onclick = function () { undo(); host.innerHTML = ""; };
+    clearTimeout(toastTimer); toastTimer = setTimeout(function () { host.innerHTML = ""; }, 6000);
+  }
+
+  /* ---------- editing ---------- */
+  var editing = null;
+  var FORMS = {
+    sales: { btn: "#sSubmit", cancel: "#sCancel", add: "Add sale", first: "#sItem" },
+    expenses: { btn: "#eSubmit", cancel: "#eCancel", add: "Add expense", first: "#eLabel" },
+    workers: { btn: "#wSubmit", cancel: "#wCancel", add: "Add worker", first: "#wName" }
+  };
+  function endEditing() {
+    if (!editing) return;
+    var f = FORMS[editing.kind];
+    $(f.btn).textContent = f.add; $(f.cancel).hidden = true; editing = null;
+  }
+  function clearForm(kind) {
+    if (kind === "sales") { $("#sItem").value = ""; $("#sPrice").value = ""; $("#sQty").value = "1"; $("#sCost").value = "0"; $("#sDate").value = localDate(); }
+    else if (kind === "expenses") { $("#eLabel").value = ""; $("#eAmt").value = ""; $("#eDate").value = localDate(); }
+    else { $("#wName").value = ""; $("#wRole").value = ""; $("#wSalary").value = ""; }
+  }
+  function startEditing(kind, id) {
+    var it = null;
+    S[kind].forEach(function (x) { if (x.id === id) it = x; });
+    if (!it) return;
+    endEditing(); editing = { kind: kind, id: id };
+    var f = FORMS[kind];
+    if (kind === "sales") { $("#sDate").value = it.date; $("#sItem").value = it.item; $("#sQty").value = it.qty; $("#sPrice").value = it.price; $("#sCost").value = it.cost; }
+    else if (kind === "expenses") { $("#eDate").value = it.date; $("#eLabel").value = it.label; $("#eAmt").value = it.amount; }
+    else { $("#wName").value = it.name; $("#wRole").value = it.role; $("#wSalary").value = it.salary; }
+    $(f.btn).textContent = "Save changes"; $(f.cancel).hidden = false;
+    $("#p-" + kind).scrollTop = 0; $(f.first).focus();
+  }
+  Object.keys(FORMS).forEach(function (k) {
+    $(FORMS[k].cancel).addEventListener("click", function () { endEditing(); clearForm(k); });
+  });
+
+  /* ---------- actions ---------- */
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target.closest("button") : null;
+    if (!t) return;
+    if (t.id === "clearDemo") {
+      S = { v: 1, demo: false, cur: S.cur, sales: [], expenses: [], workers: [], pays: [] };
+      save(); renderAll(); return;
+    }
+    if (t.dataset.edit) { startEditing(t.dataset.edit, t.dataset.id); return; }
+    if (t.dataset.del) {
+      var kind = t.dataset.del, id = t.dataset.id, list = S[kind], idx = -1;
+      for (var i = 0; i < list.length; i++) if (list[i].id === id) idx = i;
+      if (idx < 0) return;
+      var item = list.splice(idx, 1)[0];
+      if (editing && editing.id === id) { endEditing(); clearForm(kind); }
+      save(); renderAll();
+      toast("Deleted", function () { S[kind].splice(Math.min(idx, S[kind].length), 0, item); save(); renderAll(); });
+    }
+  });
+  function validPos(v) { return isFinite(parseFloat(v)) && parseFloat(v) >= 0; }
+  $("#addSale").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var item = $("#sItem").value.trim(), q = $("#sQty").value, p = $("#sPrice").value, c = $("#sCost").value;
+    if (!item) return void ($("#sMsg").textContent = "Enter the item name.");
+    if (!validPos(q) || num(q) === 0) return void ($("#sMsg").textContent = "Quantity must be more than zero.");
+    if (!validPos(p) || !validPos(c)) return void ($("#sMsg").textContent = "Enter the sell price and the cost as numbers.");
+    $("#sMsg").textContent = "";
+    var rec = { id: uid(), date: $("#sDate").value || localDate(), item: item, qty: num(q), price: num(p), cost: num(c) };
+    if (editing && editing.kind === "sales") { S.sales.forEach(function (x) { if (x.id === editing.id) Object.assign(x, rec, { id: x.id }); }); endEditing(); } else S.sales.push(rec);
+    save(); renderAll();
+    $("#sItem").value = ""; $("#sPrice").value = ""; $("#sQty").value = "1"; $("#sItem").focus();
+  });
+  $("#addWorker").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var n = $("#wName").value.trim(), s = $("#wSalary").value;
+    if (!n) return void ($("#wMsg").textContent = "Enter the worker's name.");
+    if (!validPos(s)) return void ($("#wMsg").textContent = "Enter the monthly salary as a number.");
+    $("#wMsg").textContent = "";
+    var rec = { id: uid(), name: n, role: $("#wRole").value.trim(), salary: num(s) };
+    if (editing && editing.kind === "workers") { S.workers.forEach(function (x) { if (x.id === editing.id) Object.assign(x, rec, { id: x.id }); }); endEditing(); } else S.workers.push(rec);
+    save(); renderAll(); $("#wName").value = ""; $("#wRole").value = ""; $("#wSalary").value = ""; $("#wName").focus();
+  });
+  $("#addExp").addEventListener("submit", function (e) {
+    e.preventDefault();
+    var l = $("#eLabel").value.trim(), a = $("#eAmt").value;
+    if (!l) return void ($("#eMsg").textContent = "Say what the expense was for.");
+    if (!validPos(a) || num(a) === 0) return void ($("#eMsg").textContent = "Enter the amount as a number above zero.");
+    $("#eMsg").textContent = "";
+    var rec = { id: uid(), date: $("#eDate").value || localDate(), label: l, amount: num(a) };
+    if (editing && editing.kind === "expenses") { S.expenses.forEach(function (x) { if (x.id === editing.id) Object.assign(x, rec, { id: x.id }); }); endEditing(); } else S.expenses.push(rec);
+    save(); renderAll(); $("#eLabel").value = ""; $("#eAmt").value = ""; $("#eLabel").focus();
+  });
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (!f.classList || !f.classList.contains("payform")) return;
+    e.preventDefault();
+    var amt = num(f.querySelector("input").value);
+    if (amt <= 0) { toast("Enter an amount to pay."); return; }
+    S.pays.push({ id: uid(), date: localDate(), wid: f.dataset.wid, amount: amt });
+    save(); renderAll(); toast("Payment of " + money(amt) + " recorded");
+  });
+  $("#sDate").value = localDate(); $("#eDate").value = localDate();
+
+  /* ---------- calculator ---------- */
+  function evaluate(src) {
+    var s = src.replace(/×/g, "*").replace(/÷/g, "/").replace(/−/g, "-").replace(/,/g, "").replace(/\s+/g, "");
+    if (!s) return null;
+    var i = 0;
+    function numTok() {
+      var m = /^(\d+\.?\d*|\.\d+)/.exec(s.slice(i));
+      if (!m) throw new Error("Not a number");
+      i += m[0].length; return { v: parseFloat(m[0]), pct: false };
+    }
+    function primary() {
+      if (s[i] === "(") { i++; var v = expr(); if (s[i] !== ")") throw new Error("Missing )"); i++; return { v: v.v, pct: false }; }
+      return numTok();
+    }
+    function postfix() { var p = primary(); while (s[i] === "%") { i++; p = { v: p.v / 100, pct: true }; } return p; }
+    function power() {
+      var b = postfix();
+      if (s[i] === "^") { i++; var e = unary(); return { v: Math.pow(b.v, e.v), pct: false }; }
+      return b;
+    }
+    function unary() {
+      if (s[i] === "-") { i++; var u = unary(); return { v: -u.v, pct: u.pct }; }
+      if (s[i] === "+") { i++; return unary(); }
+      return power();
+    }
+    function term() {
+      var l = unary();
+      while (s[i] === "*" || s[i] === "/") {
+        var op = s[i++], r = unary();
+        if (op === "/" && r.v === 0) throw new Error("Divide by zero");
+        l = { v: op === "*" ? l.v * r.v : l.v / r.v, pct: false };
+      }
+      return l;
+    }
+    function expr() {
+      var l = term();
+      while (s[i] === "+" || s[i] === "-") {
+        var op = s[i++], r = term(), rv = r.pct ? l.v * r.v : r.v;
+        l = { v: op === "+" ? l.v + rv : l.v - rv, pct: false };
+      }
+      return l;
+    }
+    var res = expr();
+    if (i < s.length) throw new Error("Unexpected " + s[i]);
+    if (!isFinite(res.v)) throw new Error("Not finite");
+    return +res.v.toPrecision(12);
+  }
+  var calcIn = $("#calcIn"), calcOut = $("#calcOut"), ans = 0, history = [];
+  function fmtRes(v) { return new Intl.NumberFormat("en-IN", { maximumFractionDigits: 10 }).format(v); }
+  function preview() {
+    try { var v = evaluate(calcIn.value); calcOut.textContent = v === null ? "" : "= " + fmtRes(v); } catch (e) { calcOut.textContent = ""; }
+  }
+  function equals() {
+    try {
+      var v = evaluate(calcIn.value);
+      if (v === null) return;
+      history.unshift({ expr: calcIn.value, res: v }); history = history.slice(0, 6);
+      ans = v; calcIn.value = String(v); calcOut.textContent = "";
+      renderHist();
+    } catch (e) { calcOut.textContent = "Check the expression"; }
+  }
+  function renderHist() {
+    $("#hist").innerHTML = history.map(function (h, i) { return '<button data-h="' + i + '">' + esc(h.expr) + " = " + esc(fmtRes(h.res)) + "</button>"; }).join("");
+  }
+  function insert(t) {
+    var a = calcIn.selectionStart == null ? calcIn.value.length : calcIn.selectionStart, b = calcIn.selectionEnd == null ? a : calcIn.selectionEnd;
+    calcIn.setRangeText(t, a, b, "end"); calcIn.focus(); preview();
+  }
+  var layout = [
+    ["C", "clr", "op"], ["⌫", "bk", "op"], ["%", "%", "op"], ["÷", "÷", "op"],
+    ["7"], ["8"], ["9"], ["×", "×", "op"],
+    ["4"], ["5"], ["6"], ["−", "−", "op"],
+    ["1"], ["2"], ["3"], ["+", "+", "op"],
+    ["("], ["0"], [")"], ["^", "^", "op"],
+    ["."], ["Ans", "ans", "op"], ["=", "eq", "eq"]
+  ];
+  $("#keys").innerHTML = layout.map(function (k) { return '<button type="button" data-k="' + esc(k[1] || k[0]) + '"' + (k[2] ? ' class="' + k[2] + '"' : "") + ">" + esc(k[0]) + "</button>"; }).join("");
+  $("#keys").addEventListener("click", function (e) {
+    var b = e.target.closest("button"); if (!b) return; var k = b.dataset.k;
+    if (k === "clr") { calcIn.value = ""; calcOut.textContent = ""; calcIn.focus(); }
+    else if (k === "bk") { var a = calcIn.selectionStart; if (a > 0 && calcIn.selectionStart === calcIn.selectionEnd) calcIn.setRangeText("", a - 1, a, "end"); else calcIn.setRangeText("", calcIn.selectionStart, calcIn.selectionEnd, "end"); preview(); }
+    else if (k === "ans") insert(String(ans));
+    else if (k === "eq") equals();
+    else insert(k);
+  });
+  calcIn.addEventListener("input", preview);
+  calcIn.addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); equals(); } });
+  $("#hist").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; calcIn.value = history[+b.dataset.h].expr; preview(); calcIn.focus(); });
+
+  function pc(v) { return (Math.round(v * 100) / 100) + "%"; }
+  function m1() {
+    var c = parseFloat($("#m1c").value), p = parseFloat($("#m1p").value), o = $("#m1o");
+    if (!isFinite(c) || !isFinite(p) || p <= 0) { o.textContent = "Enter cost and price."; return; }
+    var pr = p - c;
+    o.textContent = "Profit " + money(pr) + " each. Margin " + pc(pr / p * 100) + " of price. Markup " + (c > 0 ? pc(pr / c * 100) : "n/a") + " of cost.";
+  }
+  function m2() {
+    var c = parseFloat($("#m2c").value), t = parseFloat($("#m2t").value), k = $("#m2k").value, o = $("#m2o");
+    if (!isFinite(c) || !isFinite(t)) { o.textContent = "Enter cost and target."; return; }
+    if (k === "margin" && t >= 100) { o.textContent = "A margin must be under 100%."; return; }
+    var price = k === "margin" ? c / (1 - t / 100) : c * (1 + t / 100);
+    o.textContent = "Sell at " + money(price) + ". Profit " + money(price - c) + " each.";
+  }
+  function m3() {
+    var p = parseFloat($("#m3p").value), d = parseFloat($("#m3d").value), o = $("#m3o");
+    if (!isFinite(p) || !isFinite(d)) { o.textContent = "Enter price and discount."; return; }
+    o.textContent = "Customer pays " + money(p * (1 - d / 100)) + ". Discount " + money(p * d / 100) + ".";
+  }
+  ["m1c", "m1p"].forEach(function (i) { $("#" + i).addEventListener("input", m1); });
+  ["m2c", "m2t", "m2k"].forEach(function (i) { $("#" + i).addEventListener("input", m2); });
+  ["m3p", "m3d"].forEach(function (i) { $("#" + i).addEventListener("input", m3); });
+
+  /* ---------- AI math ---------- */
+  var examples = [
+    "I buy at 480 and want a 25% margin. What price do I charge?",
+    "Three partners share profit 50%, 30% and 20%. How much does each get from a profit of 84,500?",
+    "Fixed costs are 32,000 a month. Each item earns 140 profit. How many must I sell to break even?",
+    "What is 18% GST on 12,450, and what is the total?"
+  ];
+  $("#chips").innerHTML = examples.map(function (t, i) { return '<button type="button" data-ex="' + i + '">' + esc(t.length > 48 ? t.slice(0, 46) + "…" : t) + "</button>"; }).join("");
+  $("#chips").addEventListener("click", function (e) { var b = e.target.closest("button"); if (!b) return; $("#aiIn").value = examples[+b.dataset.ex]; $("#aiIn").focus(); });
+  var ctl = null;
+  function copyFor(code) {
+    if (code === "not_granted") return "The AI helper needs your permission to run. Press Solve again and choose Allow.";
+    if (code === "rate_limited") return "Too many requests in a row. Wait a moment and try again.";
+    return "Could not get an answer. Try again in a moment.";
+  }
+  function businessContext() {
+    var t = totals(period), sal = S.workers.reduce(function (a, w) { return a + w.salary; }, 0);
+    return "My shop's numbers for " + periodLabel() + " (currency " + S.cur + "): sales " + round2(t.rev) + ", cost of goods " + round2(t.cogs) + ", gross profit " + round2(t.gross) + ", expenses " + round2(t.exp) + ", salaries paid " + round2(t.wages) + ", net result " + round2(t.net) + ". Monthly payroll if everyone is paid in full: " + round2(sal) + ". Workers: " + (S.workers.map(function (w) { return w.name + " " + w.salary; }).join(", ") || "none") + ".\n\n";
+  }
+  $("#aiGo").addEventListener("click", function () {
+    var q = $("#aiIn").value.trim(), out = $("#aiOut");
+    if (!q) { out.textContent = "Type a problem first."; return; }
+    var go = $("#aiGo"), stop = $("#aiStop");
+    go.disabled = true; stop.hidden = false; out.textContent = "Thinking...";
+    var prompt = "You are a careful maths helper inside a small shop's sales manager. Solve the problem below. Work step by step, keep each step short, check the arithmetic, then give the result on its own last line beginning with 'Answer:'. Write plain text only, with no markdown, tables or code blocks. If the problem is unclear, say what you assumed.\n\n" + ($("#aiCtx").checked ? businessContext() : "") + "Problem: " + q;
+    Promise.resolve(window.claude && window.claude.use ? window.claude.use("sample") : null).then(function (sample) {
+      if (!sample) { out.textContent = "The AI helper needs the Claude page and an internet connection. The calculator tab works offline."; return; }
+      ctl = new AbortController();
+      return sample(prompt, { signal: ctl.signal, cache: false, modelTier: "default", onText: function (o) { out.textContent = o.text; } })
+        .then(function (r) { out.textContent = r.text || "No answer came back."; });
+    }).catch(function (err) {
+      if (err && err.code === "aborted") { if (!out.textContent || out.textContent === "Thinking...") out.textContent = "Stopped."; return; }
+      out.textContent = (err && err.text ? err.text + "\n\n" : "") + copyFor(err && err.code);
+    }).then(function () { go.disabled = false; stop.hidden = true; ctl = null; });
+  });
+  $("#aiStop").addEventListener("click", function () { if (ctl) ctl.abort(); });
+
+  /* ---------- backup ---------- */
+  var pendingRestore = false;
+  function bkMsg(t, bad) { var m = $("#bkMsg"); m.textContent = t; m.className = "small " + (bad ? "neg" : "muted"); }
+  function bkJson() { return JSON.stringify(S, null, 2); }
+  function resetRestore() { pendingRestore = false; $("#bkRestore").textContent = "Restore from this text"; }
+  if (window.claude) $("#bkDown").hidden = true;
+  $("#bkCopy").addEventListener("click", function () {
+    var ta = $("#bkText"); ta.value = bkJson(); ta.focus(); ta.select(); resetRestore();
+    var fail = function () { bkMsg("Select the text in the box and copy it by hand."); };
+    try { navigator.clipboard.writeText(ta.value).then(function () { bkMsg("Backup copied. Paste it somewhere safe, such as a note to yourself."); }, fail); } catch (e) { fail(); }
+  });
+  $("#bkDown").addEventListener("click", function () {
+    var blob = new Blob([bkJson()], { type: "application/json" }), a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = "sales-desk-backup-" + localDate() + ".json";
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
+    bkMsg("Backup file saved to your downloads.");
+  });
+  $("#bkFile").addEventListener("change", function (e) {
+    var f = e.target.files && e.target.files[0]; if (!f) return;
+    var r = new FileReader();
+    r.onload = function () { $("#bkText").value = String(r.result); resetRestore(); bkMsg("File loaded. Press Restore to use it."); };
+    r.onerror = function () { bkMsg("Could not read that file.", true); };
+    r.readAsText(f); e.target.value = "";
+  });
+  $("#bkText").addEventListener("input", resetRestore);
+  $("#bkRestore").addEventListener("click", function () {
+    var d;
+    try { d = JSON.parse($("#bkText").value); } catch (e) { bkMsg("That text is not a valid backup. Paste the whole backup, from the first { to the last }.", true); return; }
+    if (!d || !Array.isArray(d.sales) || !Array.isArray(d.expenses) || !Array.isArray(d.workers)) { bkMsg("That text is not a Sales desk backup.", true); return; }
+    if (!pendingRestore) {
+      pendingRestore = true; $("#bkRestore").textContent = "Press again to replace my records";
+      bkMsg("This replaces everything on this page with " + d.sales.length + " sales, " + d.expenses.length + " expenses and " + d.workers.length + " workers.");
+      return;
+    }
+    S = normalize(d); endEditing(); resetRestore(); save(); renderAll(); bkMsg("Restored.");
+  });
+
+  renderAll();
+})();
+</script>
+
+</body>
+</html>

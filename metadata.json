@@ -1,0 +1,6 @@
+{
+  "name": "Sales Desk",
+  "description": "A small shop sales and money manager. Track sales with cost price, expenses, and worker salaries, inspect monthly profit or loss, calculate margins and discounts, and solve shop math step by step.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
